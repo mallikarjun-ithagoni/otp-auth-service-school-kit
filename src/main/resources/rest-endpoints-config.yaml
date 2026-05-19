@@ -1,0 +1,716 @@
+openapi: 3.0.0
+info:
+  title: OTP Authentication Service API
+  version: 2.0.0
+  description: Enhanced REST API with security, account management, and audit features
+
+servers:
+  - url: http://localhost:8080
+    description: Development server
+
+# ==================== SECURITY & CONFIGURATION ====================
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+    
+    SuccessResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+# ==================== AUTHENTICATION ENDPOINTS ====================
+paths:
+  
+  # 1. USER CREATION
+  /auth/users:
+    post:
+      tags:
+        - Authentication
+      summary: Create User Account
+      description: Register a new user with phone, name, email, password, and OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - phone
+                - firstName
+                - lastName
+                - password
+                - confirmPassword
+                - otp
+              properties:
+                phone:
+                  type: string
+                  pattern: '^\d{10}$'
+                  description: 10-digit phone number (required)
+                firstName:
+                  type: string
+                  minLength: 2
+                  description: User first name (required)
+                lastName:
+                  type: string
+                  minLength: 2
+                  description: User last name (required)
+                email:
+                  type: string
+                  format: email
+                  description: Email address (optional)
+                password:
+                  type: string
+                  minLength: 8
+                  description: Password with min 8 chars, uppercase, number, special char (required)
+                confirmPassword:
+                  type: string
+                  minLength: 8
+                  description: Confirm password - must match password (required)
+                otp:
+                  type: string
+                  pattern: '^\d{6}$'
+                  description: OTP sent to phone (required)
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                  message:
+                    type: string
+        '409':
+          description: Phone or email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid request (bad input, password mismatch, invalid OTP, etc)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # 2. SIGNUP & LOGIN (Legacy - kept for backward compatibility)
+  /auth/signup:
+    post:
+      tags:
+        - Authentication
+      summary: User Signup (Deprecated - use /auth/users)
+      description: Register a new user with phone, name, and address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - phone
+                - name
+              properties:
+                phone:
+                  type: string
+                  pattern: '^\d{10}$'
+                  description: 10-digit phone number
+                name:
+                  type: string
+                  minLength: 2
+                address:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                  message:
+                    type: string
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid request
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: User Login - Request OTP
+      description: Request OTP for login (OTP sent via SMS/Email)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - phone
+              properties:
+                phone:
+                  type: string
+                  pattern: '^\d{10}$'
+      responses:
+        '200':
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  sessionId:
+                    type: string
+        '404':
+          description: User not found
+        '429':
+          description: Too many requests - Rate limit exceeded
+
+  /auth/verify-otp:
+    post:
+      tags:
+        - Authentication
+      summary: Verify OTP and Get JWT Token
+      description: Verify OTP and return JWT token and refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - phone
+                - otp
+              properties:
+                phone:
+                  type: string
+                otp:
+                  type: string
+                  pattern: '^\d{6}$'
+      responses:
+        '200':
+          description: OTP verified successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: JWT access token (15 min expiry)
+                  refreshToken:
+                    type: string
+                    description: Refresh token (7 days expiry)
+                  expiresIn:
+                    type: integer
+                    description: Token expiration in seconds
+        '401':
+          description: Invalid or expired OTP
+        '429':
+          description: Too many failed attempts - Account locked
+
+  /auth/refresh-token:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh JWT Token
+      description: Get new access token using refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refreshToken
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: New token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  expiresIn:
+                    type: integer
+        '401':
+          description: Invalid or expired refresh token
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: User Logout
+      description: Logout user and blacklist tokens
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          description: Unauthorized
+
+  /auth/logout-all-devices:
+    post:
+      tags:
+        - Authentication
+      summary: Logout from All Devices
+      description: Logout from all devices and sessions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logged out from all devices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          description: Unauthorized
+
+# ==================== EMAIL VERIFICATION ENDPOINTS ====================
+  /auth/send-email-verification:
+    post:
+      tags:
+        - Email Verification
+      summary: Send Email Verification OTP
+      description: Send OTP to user's email for verification
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Verification email sent
+        '400':
+          description: Invalid email or already verified
+        '401':
+          description: Unauthorized
+
+  /auth/verify-email:
+    post:
+      tags:
+        - Email Verification
+      summary: Verify Email OTP
+      description: Verify email using OTP
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - otp
+              properties:
+                email:
+                  type: string
+                  format: email
+                otp:
+                  type: string
+                  pattern: '^\d{6}$'
+      responses:
+        '200':
+          description: Email verified successfully
+        '401':
+          description: Invalid OTP
+
+# ==================== ACCOUNT MANAGEMENT ENDPOINTS ====================
+  /account/profile:
+    get:
+      tags:
+        - Account Management
+      summary: Get User Profile
+      description: Retrieve user profile information
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                  phone:
+                    type: string
+                  name:
+                    type: string
+                  email:
+                    type: string
+                  address:
+                    type: string
+                  emailVerified:
+                    type: boolean
+                  createdAt:
+                    type: string
+                    format: date-time
+                  updatedAt:
+                    type: string
+                    format: date-time
+        '401':
+          description: Unauthorized
+
+    put:
+      tags:
+        - Account Management
+      summary: Update User Profile
+      description: Update user profile (name, address, email)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                address:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Profile updated successfully
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+
+  /account/change-phone:
+    post:
+      tags:
+        - Account Management
+      summary: Change Phone Number
+      description: Change phone number with OTP verification
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - newPhone
+              properties:
+                newPhone:
+                  type: string
+                  pattern: '^\d{10}$'
+      responses:
+        '200':
+          description: OTP sent to new phone
+        '409':
+          description: Phone already registered
+        '401':
+          description: Unauthorized
+
+  /account/confirm-change-phone:
+    post:
+      tags:
+        - Account Management
+      summary: Confirm Phone Change
+      description: Confirm phone change with OTP
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - newPhone
+                - otp
+              properties:
+                newPhone:
+                  type: string
+                newOtp:
+                  type: string
+      responses:
+        '200':
+          description: Phone number changed successfully
+        '401':
+          description: Invalid OTP
+
+  /account/delete:
+    delete:
+      tags:
+        - Account Management
+      summary: Delete Account (Request)
+      description: Request account deletion with OTP confirmation
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OTP sent for account deletion
+        '401':
+          description: Unauthorized
+
+  /account/confirm-delete:
+    post:
+      tags:
+        - Account Management
+      summary: Confirm Account Deletion
+      description: Confirm account deletion with OTP
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - otp
+              properties:
+                otp:
+                  type: string
+      responses:
+        '200':
+          description: Account scheduled for deletion (7-day grace period)
+        '401':
+          description: Invalid OTP
+
+  /account/cancel-delete:
+    post:
+      tags:
+        - Account Management
+      summary: Cancel Account Deletion
+      description: Cancel pending account deletion
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Account deletion cancelled
+        '404':
+          description: No pending deletion
+
+# ==================== RATE LIMITING & SECURITY ====================
+  /auth/request-recovery:
+    post:
+      tags:
+        - Account Recovery
+      summary: Request Account Recovery
+      description: Request account recovery using email or backup phone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Recovery email sent
+        '404':
+          description: Account not found
+
+  /auth/verify-recovery:
+    post:
+      tags:
+        - Account Recovery
+      summary: Verify Recovery Token
+      description: Verify recovery token and reset access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - recoveryToken
+              properties:
+                recoveryToken:
+                  type: string
+      responses:
+        '200':
+          description: Recovery verified, new token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+        '401':
+          description: Invalid or expired recovery token
+
+# ==================== ACTIVITY & AUDIT ====================
+  /account/activity-log:
+    get:
+      tags:
+        - Audit & Logging
+      summary: Get Activity Log
+      description: Retrieve user's login and account activity
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Activity log retrieved
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    eventId:
+                      type: string
+                    eventType:
+                      type: string
+                      enum:
+                        - LOGIN
+                        - LOGOUT
+                        - OTP_SENT
+                        - OTP_VERIFIED
+                        - PROFILE_UPDATED
+                        - FAILED_LOGIN
+                    ipAddress:
+                      type: string
+                    userAgent:
+                      type: string
+                    status:
+                      type: string
+                      enum:
+                        - SUCCESS
+                        - FAILED
+                    timestamp:
+                      type: string
+                      format: date-time
+
+  /account/sessions:
+    get:
+      tags:
+        - Session Management
+      summary: Get Active Sessions
+      description: List all active sessions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active sessions list
+
+# ==================== OTP CONFIGURATION ====================
+otp-config:
+  send-otp:
+    timeout-minutes: 5
+    max-length: 6
+    max-attempts-per-hour: 3
+    resend-cooldown-seconds: 30
+
+  verify-otp:
+    max-attempts: 5
+    lockout-duration-minutes: 15
+    exponential-backoff: true
+
+rate-limiting:
+  signup:
+    max-requests: 10
+    window-minutes: 60
+
+  login:
+    max-requests: 5
+    window-minutes: 15
+
+  verify-otp:
+    max-requests: 10
+    window-minutes: 15
+    
+  otp-resend:
+    max-requests: 3
+    window-minutes: 60
+
+token-expiry:
+  access-token-minutes: 15
+  refresh-token-days: 7
+  recovery-token-hours: 24
+
+password-policy:
+  min-length: 8
+  require-uppercase: true
+  require-numbers: true
+  require-special-chars: true
+
+notification:
+  channels:
+    - SMS
+    - EMAIL
+  otp-delivery: SMS
+  recovery-delivery: EMAIL
