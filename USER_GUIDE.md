@@ -14,6 +14,8 @@ The repository is built around:
 - `src/main/resources/application.yml` — app configuration
 - `rest-endpoints-config.yaml` — API design and expected request schema
 
+Note: the API now includes an update endpoint `PUT /auth/users/{id}` to update profile information or reset a user's password.
+
 ## Prerequisites
 
 - Java 17 or newer
@@ -119,6 +121,55 @@ Example:
       "status": 409
     }
     ```
+
+### `PUT /auth/users/{id}`
+
+Update a user's account. There are two main flows:
+
+- Profile update: include `password` (required) and any of `phone`, `firstName`, `lastName`, `email` to update profile fields. Do NOT include `otp` for a profile-only update.
+- Forgot password: include `password` (required) and `otp` (6-digit) to reset password. The controller validates the reset OTP via `UserService.validateResetOtp(phone, otp)`.
+
+Request body (JSON):
+
+- `password` (string, required): new password (must meet password rules)
+- `otp` (string, optional): 6-digit reset OTP (required for forgot-password flow)
+- `phone`, `firstName`, `lastName`, `email` (optional): profile fields to update
+
+Example (profile update):
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "email": "jane.doe@example.com",
+  "password": "NewSecret123!"
+}
+```
+
+Example (forgot password):
+
+```json
+{
+  "password": "NewSecret123!",
+  "otp": "654321"
+}
+```
+
+Responses:
+
+- `200 OK`: update successful — returns `{ "message": "User updated successfully" }`
+- `400 Bad Request`: validation error (missing/invalid `password`, invalid `otp`, invalid phone/email format)
+- `404 Not Found`: `id` does not correspond to a stored user
+- `409 Conflict`: phone or email already registered to another user
+
+## Tests
+
+Controller-level MockMvc tests were added at `src/test/java/com/example/authservice/AuthServiceApplicationTest.java`. Run them with:
+
+```bash
+mvn test
+```
+
 
 ## Important Behavior Notes
 

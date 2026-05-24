@@ -78,6 +78,9 @@ public class User {
 
     public void setFirstName(String firstName) {
         this.firstName = firstName;
+        if (firstName != null && lastName != null) {
+            this.name = firstName + " " + lastName;
+        }
     }
 
     public String getLastName() {
@@ -86,6 +89,9 @@ public class User {
 
     public void setLastName(String lastName) {
         this.lastName = lastName;
+        if (firstName != null && lastName != null) {
+            this.name = firstName + " " + lastName;
+        }
     }
 
     public String getPassword() {
