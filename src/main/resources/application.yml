@@ -2,6 +2,20 @@ server:
   port: 8080
 
 spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/otp_auth_service}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:Embedded01@m}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   redis:
     host: localhost
     port: 6379

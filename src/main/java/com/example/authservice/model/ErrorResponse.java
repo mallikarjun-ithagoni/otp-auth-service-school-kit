@@ -3,6 +3,7 @@ package com.example.authservice.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 
+//todo: try to pick response state from the bookmithra
 public class ErrorResponse {
     private String error;
     private String timestamp;

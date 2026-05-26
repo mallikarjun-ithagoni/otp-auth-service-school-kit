@@ -17,6 +17,17 @@ public class User {
     private Instant createdAt;
     private Instant updatedAt;
 
+    // table column values
+    // UserId (uuid), 
+    // Phone Num (10 digits), 
+    // First Name() , 
+    // Last Name, 
+    // Email Address, 
+    // Password, 
+    // created_date_time,  
+    // is_alive, 
+    // updated_time,
+
     public User() {
     }
 
